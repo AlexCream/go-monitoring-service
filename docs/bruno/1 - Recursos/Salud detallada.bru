@@ -1,0 +1,20 @@
+meta {
+  name: Salud detallada (/health/details)
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{serviceUrl}}/health/details
+  body: none
+  auth: none
+}
+
+tests {
+  test("200 ok/degraded con componentes", function () {
+    expect(res.status).to.be.oneOf([200, 503]);
+    expect(res.body.service).to.equal("monitoreo");
+    expect(res.body.components.database.critical).to.equal(true);
+    expect(res.body.components.docker.critical).to.equal(false);
+  });
+}

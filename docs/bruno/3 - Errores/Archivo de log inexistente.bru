@@ -1,0 +1,22 @@
+meta {
+  name: Archivo de log inexistente (404)
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{baseUrl}}/logs/files/00000000-0000-0000-0000-000000000000/download
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("404 log_file_not_found", function () {
+    expect(res.status).to.equal(404);
+    expect(res.body.error.code).to.equal("log_file_not_found");
+  });
+}

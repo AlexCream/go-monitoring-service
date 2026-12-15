@@ -1,0 +1,22 @@
+meta {
+  name: Paso fuera de rango (400)
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/containers/{{containerName}}/metrics?step=1s
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("400 invalid_step", function () {
+    expect(res.status).to.equal(400);
+    expect(res.body.error.code).to.equal("invalid_step");
+  });
+}

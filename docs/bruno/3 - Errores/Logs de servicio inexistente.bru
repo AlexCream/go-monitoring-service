@@ -1,0 +1,22 @@
+meta {
+  name: Logs de servicio inexistente (400)
+  type: http
+  seq: 17
+}
+
+get {
+  url: {{baseUrl}}/logs?container=no-existe
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("400 invalid_container", function () {
+    expect(res.status).to.equal(400);
+    expect(res.body.error.code).to.equal("invalid_container");
+  });
+}

@@ -1,0 +1,22 @@
+meta {
+  name: Limit no numerico (400)
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/logs?limit=abc
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("400 invalid_limit", function () {
+    expect(res.status).to.equal(400);
+    expect(res.body.error.code).to.equal("invalid_limit");
+  });
+}

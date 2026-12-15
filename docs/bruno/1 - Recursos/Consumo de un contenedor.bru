@@ -1,0 +1,28 @@
+meta {
+  name: Consumo de un contenedor en el tiempo
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/containers/{{containerName}}/metrics?step=5m
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("responde 200 con la serie del contenedor", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.container).to.equal(bru.getEnvVar("containerName"));
+    expect(res.body.points).to.be.an("array");
+  });
+}
+
+docs {
+  {{containerName}} es un servicio de compose (por defecto content). Rango por defecto: la ultima hora.
+  Solo vienen los tramos con muestras: puede llegar vacio si el monitor acaba de arrancar.
+}

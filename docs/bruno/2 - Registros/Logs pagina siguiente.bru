@@ -1,0 +1,27 @@
+meta {
+  name: Consultar logs - pagina siguiente
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/logs?limit=20&before_id={{nextBeforeId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("responde 200 con lineas anteriores al cursor", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.items).to.be.an("array");
+    res.body.items.forEach((l) => expect(l.id).to.be.below(Number(bru.getVar("nextBeforeId"))));
+  });
+}
+
+docs {
+  Requiere haber ejecutado antes Consultar logs con mas de 20 lineas disponibles (define {{nextBeforeId}}).
+}

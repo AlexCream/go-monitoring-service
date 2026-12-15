@@ -1,0 +1,22 @@
+.env
+.env.*
+
+!.env.example
+
+# Go
+bin/
+tmp/
+*.test
+*.out
+coverage.*
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Guia local de Claude Code (no se versiona)
+CLAUDE.md

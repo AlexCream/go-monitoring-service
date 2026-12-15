@@ -1,0 +1,30 @@
+# Fuera de la imagen: secretos, historial, documentacion e infraestructura de desarrollo.
+
+# Secretos: NUNCA deben entrar en la imagen. Se inyectan al ejecutar el contenedor.
+.env
+.env.*
+!.env.example
+*.pem
+secrets/
+
+# Control de versiones y editores
+.git
+.gitignore
+.vscode
+.idea
+.claude
+
+# Documentacion, pruebas manuales e infraestructura (no se necesitan para compilar)
+docs
+compose.yml
+compose.*.yml
+readme.md
+Dockerfile
+.dockerignore
+
+# Artefactos locales
+bin
+tmp
+*.exe
+*.test
+**/*_test.go

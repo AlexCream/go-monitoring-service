@@ -1,0 +1,487 @@
+openapi: 3.0.3
+info:
+  title: TurismoApp · monitoreo del sistema
+  version: 1.2.0
+  description: |
+    Consumo de recursos (CPU, memoria, red, disco) y registros (logs) de los contenedores de
+    TurismoApp, para el panel de administración.
+
+    El panel llama a estas rutas en la **API de contenido** (mismo dominio); contenido las
+    reenvía sin cambios al servicio de monitoreo, que no publica puerto. Todas exigen
+    `Authorization: Bearer <access_token>` con el rol `ADMINISTRATOR` (`401` sin token, `403`
+    con otro rol) y responden `Cache-Control: private, no-store`.
+
+    Si el servicio de monitoreo no responde, contenido devuelve `503 monitor_unavailable`.
+    Cada respuesta lleva `X-Request-Id`, el mismo con que contenido registro la peticion. El
+    `level` de cada linea de registro se lee del campo `level` cuando la linea es JSON (asi
+    escriben identidad, contenido y monitoreo) y del texto en los demas contenedores.
+    Las fechas son RFC 3339 en UTC. Los contenedores se nombran por su servicio de compose y
+    son todos los del proyecto: hoy `postgres`, `redis`, `storage`, `translate`, `identity`,
+    `content`, `monitor`, `web` y `docker-proxy` (9); si el proyecto suma un servicio, aparece
+    sin cambiar este contrato.
+
+    Los parametros de paginacion (`limit`, `offset`, `before_id`) **no se rechazan** por estar
+    fuera de rango: se acotan (ver cada parametro). Solo un valor no numerico responde `400`
+    (`invalid_limit`, `invalid_offset` o `invalid_before_id`).
+servers:
+  - url: http://localhost:50311
+    description: Desarrollo (a través de contenido)
+tags:
+  - name: Recursos
+    description: Estado y consumo de los contenedores, la base de datos y la caché
+  - name: Registros
+    description: Logs recientes y archivos de log archivados
+security:
+  - bearerAuth: []
+paths:
+  /health/details:
+    get:
+      tags: [Recursos]
+      summary: Estado de las dependencias del servicio
+      description: |
+        Sin autenticación; solo en la red interna (puerto 50312, **no** pasa por contenido).
+        Comprueba en paralelo, con 2 s de plazo cada una, `database` (PostgreSQL, crítica) y
+        `docker` (ping de solo lectura al proxy de Docker, no crítica). `down` si falla un
+        componente crítico (503); `degraded` si falla solo uno no crítico (200); `ok` si todos
+        responden (200). No expone hosts, rutas ni errores internos. `GET /health` (liveness)
+        no cambia y solo depende de la base.
+      security: []
+      servers:
+        - url: http://localhost:50312
+          description: Directo al servicio de monitoreo
+      responses:
+        "200":
+          description: ok o degraded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthDetails"
+        "503":
+          description: Falla un componente crítico (status down)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthDetails"
+  /api/v1/manage/system/overview:
+    get:
+      tags: [Recursos]
+      summary: Estado general del sistema
+      description: |
+        Máquina anfitriona y cada contenedor del proyecto con su estado (en vivo desde Docker)
+        y su última muestra de consumo (de la última hora). Un contenedor detenido llega con
+        `usage: null`. Si la base del monitor no responde, el estado llega igual sin consumo
+        (`usage: null` en todos) y con `usage_unavailable: true`.
+      responses:
+        "200":
+          description: Estado actual
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Overview"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503":
+          description: "`docker_unavailable` (la API de Docker no responde) o `monitor_unavailable` (contenido no alcanza al monitoreo)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/v1/manage/system/containers/{name}/metrics:
+    get:
+      tags: [Recursos]
+      summary: Consumo de un contenedor en el tiempo
+      description: |
+        Muestras agregadas por tramos de `step`. Solo vienen los tramos con muestras: un
+        hueco indica que el contenedor no estaba en marcha o el monitor no recolectaba.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: Servicio de compose
+          schema: { type: string, example: content }
+        - $ref: "#/components/parameters/From"
+        - $ref: "#/components/parameters/To"
+        - name: step
+          in: query
+          description: |
+            Tamaño del tramo (duración de Go: `30s`, `5m`, `1h`), de 10 s a 24 h. Sin él se
+            elige uno que deje como mucho 300 puntos.
+          schema: { type: string, example: 5m }
+      responses:
+        "200":
+          description: Serie
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Series"
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: "`container_not_found`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/MonitorUnavailable" }
+  /api/v1/manage/system/database:
+    get:
+      tags: [Recursos]
+      summary: Estado de PostgreSQL
+      description: Conexiones, consulta activa más larga y actividad de cada base (acumulada desde que arrancó PostgreSQL). No incluye el texto de las consultas.
+      responses:
+        "200":
+          description: Estado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DatabaseStats" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503":
+          description: "`probe_unavailable` (la sonda no responde) o `monitor_unavailable` (contenido no alcanza al monitoreo)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/v1/manage/system/cache:
+    get:
+      tags: [Recursos]
+      summary: Estado de Redis
+      description: Memoria, clientes, operaciones y aciertos de la caché (acumulados desde que arrancó Redis). No lee claves.
+      responses:
+        "200":
+          description: Estado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CacheStats" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503":
+          description: "`probe_unavailable` (la sonda no responde) o `monitor_unavailable` (contenido no alcanza al monitoreo)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/v1/manage/system/logs:
+    get:
+      tags: [Registros]
+      summary: Consultar logs recientes
+      description: |
+        Líneas guardadas en la base (los últimos 7 días por defecto), de la más reciente a la
+        más antigua. Para seguir paginando, pasa `next_before_id` como `before_id`. Lo más
+        antiguo está en los archivos (`/logs/files`).
+      parameters:
+        - name: container
+          in: query
+          description: |
+            Uno o varios servicios separados por coma. Un nombre mal formado o que no es un
+            servicio del proyecto ni tiene historial responde `400 invalid_container`.
+          schema: { type: string, example: "content,identity" }
+        - name: level
+          in: query
+          description: Uno o varios niveles separados por coma (deducidos del texto de la línea)
+          schema: { type: string, example: "error,warn" }
+        - name: stream
+          in: query
+          schema: { type: string, enum: [stdout, stderr] }
+        - name: q
+          in: query
+          description: Texto literal, sin distinguir mayúsculas (máx. 200)
+          schema: { type: string }
+        - name: from
+          in: query
+          description: Por defecto, 24 horas antes de `to`
+          schema: { type: string, format: date-time }
+        - $ref: "#/components/parameters/To"
+        - name: before_id
+          in: query
+          description: Un valor menor o igual a 0 se ignora (como si no se enviara)
+          schema: { type: integer, minimum: 1 }
+        - name: limit
+          in: query
+          description: Un valor menor o igual a 0 vuelve a 100; uno mayor a 500 se acota a 500
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+      responses:
+        "200":
+          description: Página de líneas
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/MonitorUnavailable" }
+  /api/v1/manage/system/logs/files:
+    get:
+      tags: [Registros]
+      summary: Archivos de log archivados
+      description: Un archivo por contenedor y por hora (UTC) completa, los más recientes primero. Se conservan 90 días por defecto.
+      parameters:
+        - name: container
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          description: Archivos cuya hora termina después de este instante
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: Archivos cuya hora empieza antes de este instante
+          schema: { type: string, format: date-time }
+        - name: limit
+          in: query
+          description: Un valor menor o igual a 0 vuelve a 20; uno mayor a 100 se acota a 100
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: offset
+          in: query
+          description: Un valor negativo vuelve a 0
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        "200":
+          description: Página de archivos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/LogFile" }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/MonitorUnavailable" }
+  /api/v1/manage/system/logs/files/{id}/download:
+    get:
+      tags: [Registros]
+      summary: Descargar un archivo de log
+      description: JSON Lines comprimido con gzip; cada línea es `{"time","stream","level","message"}`.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Archivo (`Content-Disposition` con el nombre `<contenedor>-AAAAMMDDTHHZ.jsonl.gz`)
+          content:
+            application/gzip:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: "`log_file_not_found`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503": { $ref: "#/components/responses/MonitorUnavailable" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token de acceso de la API de identidad (rol ADMINISTRATOR).
+  parameters:
+    From:
+      name: from
+      in: query
+      description: Inicio del rango. Por defecto, 1 hora antes de `to`; el rango no puede pasar de la retención (30 días).
+      schema: { type: string, format: date-time }
+    To:
+      name: to
+      in: query
+      description: Fin del rango (excluido). Por defecto, ahora.
+      schema: { type: string, format: date-time }
+  responses:
+    Error:
+      description: Error con código estable
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: "`missing_token` o `invalid_token`: falta el token de acceso o no es válido"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: "`forbidden`: el usuario no tiene el rol ADMINISTRATOR"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    MonitorUnavailable:
+      description: "`monitor_unavailable`: contenido no alcanza al servicio de monitoreo"
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              description: |
+                invalid_from, invalid_to, invalid_range, range_too_long, invalid_step,
+                invalid_level, invalid_stream, invalid_container, invalid_query,
+                invalid_limit, invalid_offset, invalid_before_id, invalid_id, container_not_found,
+                log_file_not_found, docker_unavailable, probe_unavailable, monitor_unavailable,
+                missing_token, invalid_token, forbidden
+            message: { type: string }
+    Usage:
+      type: object
+      nullable: true
+      description: Última muestra de consumo; null si el contenedor está detenido
+      properties:
+        sampled_at: { type: string, format: date-time }
+        cpu_percent:
+          type: number
+          description: Porcentaje de un núcleo (400 = 4 núcleos completos), como docker stats
+        memory_bytes:
+          type: integer
+          description: Memoria en uso sin la caché de archivos que el sistema puede liberar
+        memory_limit_bytes: { type: integer }
+        memory_percent: { type: number, nullable: true }
+        pids: { type: integer }
+        net_rx_bps: { type: number, nullable: true, description: Bytes por segundo; null en la primera muestra }
+        net_tx_bps: { type: number, nullable: true }
+        block_read_bps: { type: number, nullable: true }
+        block_write_bps: { type: number, nullable: true }
+    Overview:
+      type: object
+      properties:
+        collected_at: { type: string, format: date-time }
+        host:
+          type: object
+          properties:
+            cpus: { type: integer }
+            memory_bytes: { type: integer }
+            docker_version: { type: string }
+            operating_system: { type: string }
+            kernel_version: { type: string }
+        usage_unavailable:
+          type: boolean
+          description: Solo presente (true) si no se pudo leer el consumo de la base del monitor
+        containers:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string, example: content }
+              container_id: { type: string, description: Id corto (12 caracteres) }
+              image: { type: string }
+              state: { type: string, example: running, description: "running, exited, restarting, paused, created, dead" }
+              health: { type: string, nullable: true, example: healthy, description: "healthy, unhealthy, starting; null sin healthcheck" }
+              started_at: { type: string, format: date-time, nullable: true }
+              restart_count: { type: integer }
+              usage:
+                $ref: "#/components/schemas/Usage"
+    HealthDetails:
+      type: object
+      required: [service, status, checked_at, components]
+      properties:
+        service: { type: string, example: monitoreo }
+        status: { type: string, enum: [ok, degraded, down] }
+        checked_at: { type: string, format: date-time }
+        components:
+          type: object
+          description: "Claves: database, docker"
+          additionalProperties:
+            type: object
+            properties:
+              status: { type: string, enum: [ok, down] }
+              latency_ms: { type: integer }
+              critical: { type: boolean }
+    Series:
+      type: object
+      properties:
+        container: { type: string }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        step: { type: string, example: 5m0s }
+        points:
+          type: array
+          items:
+            type: object
+            properties:
+              time: { type: string, format: date-time, description: Inicio del tramo }
+              cpu_percent_avg: { type: number }
+              cpu_percent_max: { type: number }
+              memory_bytes_avg: { type: integer }
+              memory_bytes_max: { type: integer }
+              net_rx_bps: { type: number, nullable: true }
+              net_tx_bps: { type: number, nullable: true }
+              block_read_bps: { type: number, nullable: true }
+              block_write_bps: { type: number, nullable: true }
+              samples: { type: integer }
+    DatabaseStats:
+      type: object
+      properties:
+        version: { type: string }
+        started_at: { type: string, format: date-time }
+        max_connections: { type: integer }
+        connections:
+          type: object
+          description: Conexiones de clientes por estado (active, idle, idle in transaction...)
+          additionalProperties: { type: integer }
+        longest_query_seconds: { type: number }
+        databases:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              size_bytes: { type: integer }
+              connections: { type: integer }
+              commits: { type: integer }
+              rollbacks: { type: integer }
+              cache_hit_ratio: { type: number, nullable: true, description: 0 a 1 }
+              deadlocks: { type: integer }
+              temp_bytes: { type: integer }
+    CacheStats:
+      type: object
+      properties:
+        version: { type: string }
+        uptime_seconds: { type: integer }
+        connected_clients: { type: integer }
+        used_memory_bytes: { type: integer }
+        peak_memory_bytes: { type: integer }
+        max_memory_bytes: { type: integer, description: 0 = sin límite }
+        fragmentation_ratio: { type: number }
+        ops_per_second: { type: integer }
+        total_commands: { type: integer }
+        keyspace_hits: { type: integer }
+        keyspace_misses: { type: integer }
+        hit_ratio: { type: number, nullable: true }
+        evicted_keys: { type: integer }
+        expired_keys: { type: integer }
+        keys: { type: integer }
+    LogLine:
+      type: object
+      properties:
+        id: { type: integer }
+        container: { type: string }
+        logged_at: { type: string, format: date-time }
+        stream: { type: string, enum: [stdout, stderr] }
+        level: { type: string, enum: [error, warn, info, debug, unknown] }
+        message: { type: string }
+    LogPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/LogLine" }
+        next_before_id: { type: integer, nullable: true }
+    LogFile:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        container: { type: string }
+        period_start: { type: string, format: date-time }
+        period_end: { type: string, format: date-time }
+        lines: { type: integer }
+        size_bytes: { type: integer }
+        created_at: { type: string, format: date-time }

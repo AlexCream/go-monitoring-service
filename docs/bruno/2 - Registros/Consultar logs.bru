@@ -1,0 +1,30 @@
+meta {
+  name: Consultar logs recientes
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/logs?container=content,identity&level=error,warn,info&limit=20
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+script:post-response {
+  bru.setVar("nextBeforeId", res.status === 200 && res.body.next_before_id ? res.body.next_before_id : "");
+}
+
+tests {
+  test("responde 200 con una pagina de lineas", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.items).to.be.an("array").with.length.at.most(20);
+  });
+}
+
+docs {
+  Guarda next_before_id en {{nextBeforeId}} para la pagina siguiente (si la hay).
+}

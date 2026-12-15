@@ -1,0 +1,26 @@
+meta {
+  name: Sin rol ADMINISTRATOR (403)
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/overview
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{nonAdminToken}}
+}
+
+tests {
+  test("403 forbidden", function () {
+    expect(res.status).to.equal(403);
+    expect(res.body.error.code).to.equal("forbidden");
+  });
+}
+
+docs {
+  Requiere {{nonAdminToken}}: access_token de una cuenta que NO sea ADMINISTRATOR (por ejemplo un TOURIST).
+}

@@ -1,0 +1,18 @@
+meta {
+  name: Sin token (401)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/overview
+  body: none
+  auth: none
+}
+
+tests {
+  test("401 missing_token", function () {
+    expect(res.status).to.equal(401);
+    expect(res.body.error.code).to.equal("missing_token");
+  });
+}

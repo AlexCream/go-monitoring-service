@@ -1,0 +1,22 @@
+meta {
+  name: Token invalido (401)
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/overview
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{invalidToken}}
+}
+
+tests {
+  test("401 invalid_token", function () {
+    expect(res.status).to.equal(401);
+    expect(res.body.error.code).to.equal("invalid_token");
+  });
+}

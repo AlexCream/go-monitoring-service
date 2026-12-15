@@ -1,0 +1,9 @@
+{
+  "version": "1",
+  "name": "TurismoApp - API de monitoreo",
+  "type": "collection",
+  "ignore": [
+    "node_modules",
+    ".git"
+  ]
+}

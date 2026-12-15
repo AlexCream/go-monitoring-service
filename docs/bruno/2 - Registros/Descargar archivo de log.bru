@@ -1,0 +1,27 @@
+meta {
+  name: Descargar un archivo de log
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/logs/files/{{logFileId}}/download
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("responde 200 con un gzip", function () {
+    expect(res.status).to.equal(200);
+    expect(res.headers["content-type"]).to.contain("application/gzip");
+    expect(res.headers["content-disposition"]).to.contain(".jsonl.gz");
+  });
+}
+
+docs {
+  Requiere haber ejecutado Archivos de log con al menos un archivo (define {{logFileId}}).
+}

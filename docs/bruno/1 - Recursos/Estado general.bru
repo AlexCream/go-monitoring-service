@@ -1,0 +1,30 @@
+meta {
+  name: Estado general del sistema
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/overview
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("responde 200 con el anfitrion y los contenedores", function () {
+    expect(res.status).to.equal(200);
+    expect(res.body.host.cpus).to.be.a("number");
+    expect(res.body.containers).to.be.an("array").that.is.not.empty;
+    expect(res.body.containers[0].name).to.be.a("string");
+    expect(res.headers["cache-control"]).to.contain("no-store");
+  });
+}
+
+docs {
+  Requiere {{adminToken}} (access_token de un ADMINISTRATOR). Un contenedor detenido llega con
+  usage: null. Si la base del monitor no responde, usage_unavailable vale true.
+}

@@ -1,0 +1,22 @@
+meta {
+  name: Identificador de archivo mal formado (400)
+  type: http
+  seq: 14
+}
+
+get {
+  url: {{baseUrl}}/logs/files/no-es-uuid/download
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("400 invalid_id", function () {
+    expect(res.status).to.equal(400);
+    expect(res.body.error.code).to.equal("invalid_id");
+  });
+}

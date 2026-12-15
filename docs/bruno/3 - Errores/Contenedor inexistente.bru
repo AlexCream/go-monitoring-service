@@ -1,0 +1,22 @@
+meta {
+  name: Contenedor inexistente (404)
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/containers/no-existe/metrics
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{adminToken}}
+}
+
+tests {
+  test("404 container_not_found", function () {
+    expect(res.status).to.equal(404);
+    expect(res.body.error.code).to.equal("container_not_found");
+  });
+}
